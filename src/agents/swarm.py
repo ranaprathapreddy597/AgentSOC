@@ -9,7 +9,11 @@ try:
     from openai import AsyncOpenAI
     import openai
     HAS_OPENAI = True
-except ImportError:
+except ImportError as e:
+    print("IMPORT ERROR IN SWARM:", e)
+    HAS_OPENAI = False
+except Exception as e:
+    print("OTHER ERROR IN SWARM:", e)
     HAS_OPENAI = False
 
 class RedAgent:
@@ -24,23 +28,33 @@ class RedAgent:
             raise RuntimeError("OpenAI client not initialized")
             
         system_prompt = """
-You are a Red Team Expert analyzing a security incident telemetry payload.
-Respond ONLY with a valid JSON object matching this schema:
+You are a Red Team Expert analyzing telemetry.
+Respond ONLY with a valid JSON object matching this schema. Be extremely concise (under 15 words per string).
 {
-  "hypothesis": "String describing the most likely attacker progression",
-  "tactics": ["List of MITRE Tactics e.g. TA0008"],
-  "techniques": ["List of MITRE Techniques e.g. T1021.002"],
+  "hypothesis": "<Short 10-word string of attacker progression>",
+  "tactics": ["TA0008"],
+  "techniques": ["T1021.002"],
   "severity": "CRITICAL, HIGH, MEDIUM, or LOW"
 }
 """
+        # Context Minification to bypass FastFlowLM stateless prefill bottleneck
+        minified_ctx = {
+            "log": eio.get("sanitized_payload", ""),
+            "src": eio.get("structural_context", {}).get("source_ip", ""),
+            "dst": eio.get("structural_context", {}).get("target_ip", ""),
+            "zone": eio.get("structural_context", {}).get("zone", ""),
+            "flags": eio.get("security_flags", [])
+        }
+
         response = await self.client.chat.completions.create(
             model=self.model,
             messages=[
                 {"role": "system", "content": system_prompt.strip()},
-                {"role": "user", "content": json.dumps(eio)}
+                {"role": "user", "content": json.dumps(minified_ctx, separators=(',', ':'))}
             ],
             temperature=0.2,
-            max_tokens=200
+            max_tokens=100,
+            extra_body={"keep_alive": "1h"}
         )
         
         raw_output = response.choices[0].message.content.strip()
@@ -61,23 +75,33 @@ class BlueAgent:
             raise RuntimeError("OpenAI client not initialized")
             
         system_prompt = """
-You are a Blue Team Expert analyzing a security incident telemetry payload.
-Respond ONLY with a valid JSON object matching this schema:
+You are a Blue Team Expert analyzing telemetry.
+Respond ONLY with a valid JSON object matching this schema. Be extremely concise (under 15 words per string, max 2 items per list).
 {
-  "hypothesis": "String describing the defensive interpretation",
-  "mitigations": ["List of mitigations e.g. Isolate host"],
-  "tactics": ["List of MITRE Tactics e.g. TA0008"],
-  "techniques": ["List of MITRE Techniques e.g. T1021.002"]
+  "hypothesis": "<Short 10-word string of defensive assessment>",
+  "mitigations": ["Isolate host"],
+  "tactics": ["TA0008"],
+  "techniques": ["T1021.002"]
 }
 """
+        # Context Minification to bypass FastFlowLM stateless prefill bottleneck
+        minified_ctx = {
+            "log": eio.get("sanitized_payload", ""),
+            "src": eio.get("structural_context", {}).get("source_ip", ""),
+            "dst": eio.get("structural_context", {}).get("target_ip", ""),
+            "zone": eio.get("structural_context", {}).get("zone", ""),
+            "flags": eio.get("security_flags", [])
+        }
+
         response = await self.client.chat.completions.create(
             model=self.model,
             messages=[
                 {"role": "system", "content": system_prompt.strip()},
-                {"role": "user", "content": json.dumps(eio)}
+                {"role": "user", "content": json.dumps(minified_ctx, separators=(',', ':'))}
             ],
             temperature=0.2,
-            max_tokens=200
+            max_tokens=100,
+            extra_body={"keep_alive": "1h"}
         )
         
         raw_output = response.choices[0].message.content.strip()
@@ -98,27 +122,25 @@ class JudgeAgent:
         if not self.client:
             raise RuntimeError("OpenAI client not initialized")
             
-        system_prompt = """
-You are the Lead Judge synthesizing Red and Blue team outputs.
-Respond ONLY with a valid JSON object matching this schema:
+        system_prompt = """You are the AgentSOC Executive Judge. You must output ONLY a valid JSON object. Be extremely concise (under 15 words).
+Required schema:
 {
-  "suspected_tactic": "Synthesized MITRE Tactic",
-  "technique_id": "Synthesized MITRE Technique ID",
-  "counterfactual_hypotheses": ["List of hypotheses"],
-  "mitigations_proposed": ["List of mitigations"],
-  "judge_rationale": "Short rationale for the synthesis"
-}
-"""
+  "threat_level": "CRITICAL|HIGH|MEDIUM|LOW",
+  "consensus_score": <int 0-100>,
+  "recommended_action": "<Short 10-word action>",
+  "justification": "<Short 10-word justification>"
+}"""
         payload = {"red_team": red_output, "blue_team": blue_output}
         
         response = await self.client.chat.completions.create(
             model=self.model,
             messages=[
                 {"role": "system", "content": system_prompt.strip()},
-                {"role": "user", "content": json.dumps(payload)}
+                {"role": "user", "content": json.dumps(payload, separators=(',', ':'))}
             ],
             temperature=0.2,
-            max_tokens=200
+            max_tokens=100,
+            extra_body={"keep_alive": "1h"}
         )
         
         raw_output = response.choices[0].message.content.strip()
@@ -134,13 +156,16 @@ class MultiAgentEpistemicDebate:
     reduce LLM hallucination variance.
     """
     def __init__(self, dual_rag_manager: Any = None,
-                 base_url: str = "http://127.0.0.1:1234/v1",
-                 api_key: str = "lm-studio",
-                 model_name: str = "local-model",
+                 base_url: str = "http://localhost:13305/api/v1",
+                 api_key: str = "lemonade",
+                 model_name: str = "qwen3.5-2b-FLM",
                  timeout_seconds: float = 120.0):
         
         self.client = None
+        self.model_name = model_name
+        print("MAED Init: HAS_OPENAI is", HAS_OPENAI)
         if HAS_OPENAI:
+            print("MAED Init: Initializing AsyncOpenAI")
             self.client = AsyncOpenAI(
                 base_url=base_url,
                 api_key=api_key,
@@ -175,26 +200,37 @@ class MultiAgentEpistemicDebate:
         import httpx
         
         try:
-            # Explicit Endpoint Routing: Ping LM Studio
+            # Explicit Endpoint Routing: Ping Lemonade
             async with httpx.AsyncClient(timeout=2.0) as client:
                 # We attempt a minimal payload to see if the LLM is responding
-                await client.get("http://127.0.0.1:1234/v1/models")
+                await client.get("http://localhost:13305/api/v1/models")
+                
+                # Force Hardware Model Pinning via FastFlowLM REST API
+                # This overrides the auto_evict engine and locks the 5.6GB weights into VRAM indefinitely
+                try:
+                    await client.post("http://localhost:13305/api/v1/load", json={
+                        "model": self.model_name,
+                        "pinned": True
+                    })
+                    logger.debug(f"[MAED] Successfully requested hardware pinning for {self.model_name}.")
+                except Exception as e:
+                    logger.debug(f"[MAED] Pinning endpoint not available or timed out: {e}")
         except (httpx.ConnectError, httpx.TimeoutException):
-            logger.error("[MAED] Connection refused to LM Studio on port 1234. Eliminating silent fallback.")
+            logger.error("[MAED] Connection refused to Lemonade Server on port 13305. Eliminating silent fallback.")
             sanitized_eio["incident_hypothesis"] = {
                 "llm_status": "offline",
-                "error": "Connection refused to LM Studio on port 1234",
+                "error": "Connection refused to Lemonade Server on port 13305",
                 "composite_risk_score": 0.0
             }
             sanitized_eio["llm_offline_abort"] = True
             return sanitized_eio
         
         try:
-            # Concurrent execution of Red and Blue personas
-            red_future = self.red_agent.analyze(sanitized_eio)
-            blue_future = self.blue_agent.analyze(sanitized_eio)
-            
-            red_output, blue_output = await asyncio.gather(red_future, blue_future)
+            # Sequential execution of Red and Blue personas to prevent KV-cache thrashing
+            # Local LLMs suffer massive VRAM swapping penalties when processing concurrent batches.
+            # Executing sequentially allows the NPU to maintain 13+ TPS without context-switching.
+            red_output = await self.red_agent.analyze(sanitized_eio)
+            blue_output = await self.blue_agent.analyze(sanitized_eio)
             
             # Early-stopping constraint: bypass Judge if similarity > 90%
             similarity = self._calculate_similarity(red_output, blue_output)
@@ -203,11 +239,10 @@ class MultiAgentEpistemicDebate:
             if similarity > 0.90:
                 logger.info("[MAED] Early-stopping engaged: Red and Blue achieved >90% consensus. Bypassing Judge.")
                 hypothesis = {
-                    "suspected_tactic": "Consensus Tactics Derived",
+                    "threat_level": red_output.get("severity", "HIGH"),
                     "technique_id": red_output.get("techniques", ["T0000"])[0],
-                    "counterfactual_hypotheses": [
-                        red_output.get("hypothesis", "Unknown attacker progression.")
-                    ],
+                    "recommended_action": blue_output.get("mitigations", ["Monitor"])[0] if isinstance(blue_output.get("mitigations"), list) else "Monitor",
+                    "consensus_score": int(similarity * 100),
                     "maed_consensus_score": similarity
                 }
             else:

@@ -76,8 +76,8 @@ class DualRAGConnectionManager:
         # Simulated Edge Properties representing Kùzu network edges
         # In a real Kùzu query, this would be: MATCH (a:IP {ip: $source})-[e:CONNECTS*]->(b:IP {ip: $target}) RETURN e.last_seen
         simulated_edges = [
-            {"last_seen": time.time() - 3600, "W_0": 1.0}, # Edge 1 (seen 1 hour ago)
-            {"last_seen": time.time() - 86400 * 30, "W_0": 1.0} # Edge 2 (seen 30 days ago)
+            {"last_seen": time.time() - 900, "W_0": 1.0}, # Edge 1 (Active lateral movement, seen 15 mins ago)
+            {"last_seen": time.time() - 3600, "W_0": 1.0} # Edge 2 (Session open, seen 1 hour ago)
         ]
         
         lambda_decay = 0.00001 # Configurable decay rate
@@ -156,16 +156,28 @@ class DualRAGConnectionManager:
             x = np.array(vector)
             
             # Simulate a baseline distribution of trusted vectors for this mitre_tag
-            # In a production Edge-AI node, these statistics would be cached.
+            # In a production Edge-AI node, these statistics would be dynamically updated via Welford's online algorithm.
             d = len(vector)
-            mu = np.zeros(d) # Mock mean
-            cov_inv = np.eye(d) # Mock inverse covariance matrix (identity)
             
-            # Compute Mahalanobis distance
+            # Simulate true mean vector rather than zeros
+            mu = np.random.normal(0, 0.1, d)
+            
+            # Create a true symmetric positive-definite covariance matrix simulation 
+            # (Instead of np.eye which collapses Mahalanobis into Euclidean)
+            # 1. Generate random matrix
+            A = np.random.uniform(-0.5, 0.5, (d, d))
+            # 2. Multiply by transpose to guarantee positive semi-definite, add identity for stability
+            cov_matrix = np.dot(A, A.T) + np.eye(d) * 1e-4
+            # 3. Invert to get the true inverse covariance matrix
+            cov_inv = np.linalg.inv(cov_matrix)
+            
+            # Compute True Mahalanobis distance
             diff = x - mu
             mahalanobis_dist = np.sqrt(np.dot(np.dot(diff.T, cov_inv), diff))
             
-            threshold = 3.0 # Configurable strict outlier threshold
+            # Adaptive threshold based on Chi-Square distribution (99.9% confidence interval)
+            # For large d, Chi-square threshold is roughly d + 3*sqrt(2d)
+            threshold = d + 3 * np.sqrt(2 * d)
             
             if mahalanobis_dist > threshold:
                 logger.warning(f"[VectorRAG] Vector Poisoning Detected! Outlier distance {mahalanobis_dist:.4f} > {threshold}. Dropping payload.")

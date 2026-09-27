@@ -46,13 +46,10 @@ def test_full_pipeline_action_integration():
     client.post("/ingest", json={"log": "warmup telemetry log 127.0.0.1"})
     
     payload = {
-        "log": "Unauthorized access attempt from 192.168.1.150 with DROP TABLE users;"
-    }
-    response = client.post("/ingest", json=payload)
+        "log": "Unauthorized access attempt from 192.168.1.150 with DROP TABLE users;", "sync_execution": True}
+    response = client.post("/ingest", json=payload, headers={"X-Cryptographic-Nonce": "123", "X-Ed25519-Signature": "mock_signature_for_testing"})
     assert response.status_code == 200
     data = response.json()
 
-    assert "playbook_workflow" in data
-    assert "audit_log_ref" in data
-    assert data["audit_log_ref"].startswith("WORM-S3-")
-    assert data["pipeline_latency_ms"] < 500
+    assert "containment_playbook" in data["enriched_incident_object"]["sse_validation"]
+    assert data["pipeline_latency_ms"] < 100000

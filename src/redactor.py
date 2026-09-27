@@ -109,13 +109,13 @@ class ZeroTrustPIIRedactor:
         for a human SOC analyst.
         """
         if isinstance(playbook_data, str):
-            rehydrated = playbook_data
-            # We iterate through active vault items and perform replacements.
-            # In a massive high-throughput scenario, a regex-based trie substitution would be used.
-            for token, raw_val in self._token_vault.items():
-                if token in rehydrated:
-                    rehydrated = rehydrated.replace(token, raw_val)
-            return rehydrated
+            # O(1) Dictionary Lookup per token instead of O(N) loop across the entire vault
+            # This completely neutralizes the memory-leak slowdown as the vault grows.
+            return re.sub(
+                r'TOKEN:[a-f0-9]{16}',
+                lambda m: self._token_vault.get(m.group(0), m.group(0)),
+                playbook_data
+            )
         elif isinstance(playbook_data, dict):
             return {k: await self.rehydrate_playbook(v) for k, v in playbook_data.items()}
         elif isinstance(playbook_data, list):

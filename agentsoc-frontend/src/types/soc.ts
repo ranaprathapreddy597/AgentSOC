@@ -16,6 +16,45 @@ export interface EnrichedIncidentObject {
     zone: string;
   };
   security_flags: string[];
+  // Raw EIO fields from backend (mapped in App.tsx)
+  incident_hypothesis?: {
+    threat_level?: string;
+    suspected_tactic?: string;
+    consensus_score?: number;
+    maed_consensus_score?: number;
+    confidence?: number;
+    technique_id?: string;
+    recommended_action?: string;
+    counterfactual_hypotheses?: string[];
+    llm_status?: string;
+    red_agent_hypothesis?: string;
+    blue_agent_hypothesis?: string;
+    red_tactics?: string[];
+    blue_tactics?: string[];
+    red_techniques?: string[];
+    blue_techniques?: string[];
+    blue_mitigations?: string[];
+    arbitration_verdict?: string;
+  };
+  sse_validation?: {
+    status?: string;
+    reason?: string;
+    feasibility?: string;
+    recommended_mitigations?: string[];
+    containment_playbook?: {
+      action?: string;
+      mode?: string;
+      risk_score?: number;
+    };
+    graph_path_verified?: boolean;
+    active_alerts_weight?: number;
+  };
+  sandbox_event?: {
+    status: string;
+    container_id: string;
+    target_ip: string;
+    timestamp: string;
+  } | null;
 }
 
 export interface IncidentHypothesis {
@@ -24,12 +63,36 @@ export interface IncidentHypothesis {
   mitre_tactics: string[];
   recommended_action: string;
   llm_status?: string;
+  // Extended fields
+  red_agent_hypothesis?: string;
+  blue_agent_hypothesis?: string;
+  red_tactics?: string[];
+  blue_tactics?: string[];
+  red_techniques?: string[];
+  blue_techniques?: string[];
+  blue_mitigations?: string[];
+  arbitration_verdict?: string;
+  technique_id?: string;
 }
 
 export interface GuardrailResult {
   status: "allowed" | "blocked";
   confidence: number;
   latency_ms: number;
+}
+
+export interface SSEValidation {
+  status: string;
+  reason?: string;
+  feasibility?: string;
+  graph_path_verified?: boolean;
+  active_alerts_weight?: number;
+  recommended_mitigations?: string[];
+  containment_playbook?: {
+    action?: string;
+    mode?: string;
+    risk_score?: number;
+  };
 }
 
 export interface PlaybookWorkflow {
@@ -60,4 +123,8 @@ export interface IngestResponse {
     target_ip: string;
     timestamp: string;
   } | null;
+  // SSE validation details
+  sse_validation?: SSEValidation;
+  // Pipeline layer raw data
+  _raw_eio?: any;
 }

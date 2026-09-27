@@ -1,28 +1,82 @@
 import React, { useState } from 'react';
-import { ShieldCheck, ShieldAlert, Copy, Check, Code, Tag, Radio } from 'lucide-react';
+import {
+  ShieldCheck, ShieldAlert, Copy, Check, Code, Tag, Radio,
+  Network, Globe, AlertTriangle, Info, Eye, EyeOff
+} from 'lucide-react';
 import type { IngestResponse } from '../types/soc';
 
 interface TelemetryStreamProps {
   currentResponse: IngestResponse | null;
 }
 
+const FLAG_META: Record<string, { label: string; cls: string; icon: React.ReactNode }> = {
+  SLM_PROMPT_INJECTION_DETECTED: {
+    label: 'Prompt Injection',
+    cls: 'bg-red-500/10 text-red-400 border-red-500/30',
+    icon: <AlertTriangle className="w-3 h-3" />,
+  },
+  PROMPT_INJECTION_DETECTED: {
+    label: 'Prompt Injection',
+    cls: 'bg-red-500/10 text-red-400 border-red-500/30',
+    icon: <AlertTriangle className="w-3 h-3" />,
+  },
+  CONTEXT_STITCHING_DETECTED: {
+    label: 'Context Stitching',
+    cls: 'bg-orange-500/10 text-orange-400 border-orange-500/30',
+    icon: <AlertTriangle className="w-3 h-3" />,
+  },
+  SLM_CHECK_PASSED: {
+    label: 'Guardrail Passed',
+    cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+    icon: <ShieldCheck className="w-3 h-3" />,
+  },
+  PII_REDACTED: {
+    label: 'PII Redacted',
+    cls: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30',
+    icon: <Eye className="w-3 h-3" />,
+  },
+};
+
+const getCriticalityStyle = (crit: string) => {
+  switch (crit?.toUpperCase()) {
+    case 'CRITICAL': return 'text-red-400 bg-red-500/10 border border-red-500/25';
+    case 'HIGH':     return 'text-orange-400 bg-orange-500/10 border border-orange-500/25';
+    case 'MEDIUM':   return 'text-amber-400 bg-amber-500/10 border border-amber-500/25';
+    case 'LOW':      return 'text-blue-400 bg-blue-500/10 border border-blue-500/25';
+    default:         return 'text-zinc-400 bg-zinc-800/50 border border-zinc-700/50';
+  }
+};
+
 export const TelemetryStream: React.FC<TelemetryStreamProps> = ({ currentResponse }) => {
   const [copied, setCopied] = useState<boolean>(false);
+  const [showFullPayload, setShowFullPayload] = useState<boolean>(false);
 
   if (!currentResponse) {
     return (
-      <div className="cyber-glass-card rounded-2xl p-8 border border-slate-800/80 shadow-2xl flex flex-col items-center justify-center text-center min-h-[320px]">
-        <Radio className="w-12 h-12 text-slate-700 animate-pulse mb-3" />
-        <h3 className="text-sm font-semibold text-slate-400">Awaiting Telemetry Stream...</h3>
-        <p className="text-xs text-slate-600 max-w-sm mt-1">
-          Submit a telemetry log or select an adversarial test vector from the left console to trigger real-time pipeline mitigation.
+      <div className="enterprise-card rounded-2xl p-10 flex flex-col items-center justify-center text-center min-h-[420px]">
+        <div className="w-20 h-20 rounded-full bg-indigo-500/5 border border-indigo-500/10 flex items-center justify-center mb-6">
+          <Radio className="w-7 h-7 text-indigo-500/40 animate-pulse-gentle" />
+        </div>
+        <h3 className="text-sm font-semibold text-zinc-300 mb-2">Awaiting Telemetry</h3>
+        <p className="text-[12px] text-zinc-500 max-w-[260px] leading-relaxed">
+          Submit a security log to observe the full AI mitigation pipeline in real-time.
         </p>
+        <div className="mt-6 flex gap-3 text-[10px] text-zinc-600 font-mono">
+          <span className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.05]">Perception</span>
+          <span className="text-zinc-700">→</span>
+          <span className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.05]">Guardrails</span>
+          <span className="text-zinc-700">→</span>
+          <span className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.05]">MAED</span>
+          <span className="text-zinc-700">→</span>
+          <span className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.05]">SSE</span>
+        </div>
       </div>
     );
   }
 
   const enriched = currentResponse.enriched_incident_object;
   const isQuarantined = currentResponse.quarantined || currentResponse.status === 'rejected';
+  const ctx = enriched?.structural_context;
 
   const handleCopyId = () => {
     if (enriched?.incident_id) {
@@ -32,150 +86,267 @@ export const TelemetryStream: React.FC<TelemetryStreamProps> = ({ currentRespons
     }
   };
 
-  const getFlagBadge = (flag: string) => {
-    switch (flag) {
-      case 'PII_REDACTED':
-        return 'bg-purple-500/10 text-purple-300 border-purple-500/30';
-      case 'SLM_PROMPT_INJECTION_DETECTED':
-        return 'bg-rose-500/10 text-rose-300 border-rose-500/30 glow-rose';
-      case 'CONTEXT_STITCHING_DETECTED':
-        return 'bg-amber-500/10 text-amber-300 border-amber-500/30';
-      case 'SLM_CHECK_PASSED':
-        return 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30';
-      default:
-        return 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30';
-    }
-  };
+  const payload = currentResponse.processed_payload || enriched?.sanitized_payload || '';
+  const displayPayload = showFullPayload ? payload : payload.slice(0, 300);
 
   return (
-    <div className={`cyber-glass-card rounded-2xl p-5 border shadow-2xl space-y-4 transition-all duration-300 ${
-      isQuarantined ? 'border-rose-500/40 glow-rose' : 'border-slate-800/80'
+    <div className={`enterprise-card rounded-2xl overflow-hidden animate-fade-in-up transition-all duration-500 ${
+      isQuarantined ? 'border-red-900/40' : 'border-white/[0.06]'
     }`}>
-      {/* Incident Header & Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-        <div className="flex items-center space-x-2.5">
-          {isQuarantined ? (
-            <ShieldAlert className="w-5 h-5 text-rose-400 animate-pulse" />
-          ) : (
-            <ShieldCheck className="w-5 h-5 text-emerald-400" />
-          )}
+      {/* Threat glow strip */}
+      {isQuarantined && (
+        <div className="h-0.5 w-full bg-gradient-to-r from-transparent via-red-500/60 to-transparent" />
+      )}
+
+      {/* ── Card Header ───────────────────────────── */}
+      <div className="px-6 py-4 border-b border-white/[0.05] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3.5">
+          <div className={`w-9 h-9 rounded-xl border flex items-center justify-center flex-shrink-0 ${
+            isQuarantined
+              ? 'bg-red-500/10 border-red-500/25 text-red-400'
+              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
+          }`}>
+            {isQuarantined ? <ShieldAlert className="w-4.5 h-4.5" /> : <ShieldCheck className="w-4.5 h-4.5" />}
+          </div>
           <div>
-            <div className="flex items-center space-x-2">
-              <h2 className="text-sm font-bold text-slate-200 uppercase tracking-wider">
-                Enriched Incident Telemetry
-              </h2>
-              <span className={`text-[10px] px-2 py-0.5 rounded font-mono font-bold ${
-                isQuarantined ? 'bg-rose-500/20 text-rose-300 border border-rose-500/50' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/50'
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h2 className="text-[13px] font-semibold text-zinc-100">Enriched Incident Object</h2>
+              <span className={`text-[9px] px-2 py-0.5 rounded-full font-mono font-bold tracking-widest border ${
+                isQuarantined
+                  ? 'bg-red-500/12 text-red-400 border-red-500/30'
+                  : 'bg-emerald-500/12 text-emerald-400 border-emerald-500/30'
               }`}>
-                {isQuarantined ? 'QUARANTINED THREAT' : 'VERIFIED INGESTION'}
+                {isQuarantined ? '⚠ QUARANTINED' : '✓ VERIFIED'}
               </span>
             </div>
             {enriched && (
-              <div className="flex items-center space-x-2 text-[11px] font-mono text-slate-400 mt-0.5">
-                <span>ID: {enriched.incident_id.slice(0, 18)}...</span>
+              <div className="flex items-center gap-2 mt-1">
+                <span className="text-[10px] font-mono text-zinc-500">
+                  {enriched.incident_id.slice(0, 8)}...{enriched.incident_id.slice(-4)}
+                </span>
                 <button
                   type="button"
                   onClick={handleCopyId}
-                  className="hover:text-cyan-400 transition-colors"
-                  title="Copy Incident ID"
+                  title="Copy full Incident ID"
+                  className="text-zinc-600 hover:text-zinc-300 transition-colors"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied
+                    ? <Check className="w-3 h-3 text-emerald-500" />
+                    : <Copy className="w-3 h-3" />}
                 </button>
               </div>
             )}
           </div>
         </div>
 
-        <div className="text-right font-mono text-xs text-slate-400">
-          <div>{enriched?.timestamp ? new Date(enriched.timestamp).toLocaleTimeString() : ''}</div>
-          <div className="text-[10px] text-slate-500">Latency: {currentResponse.pipeline_latency_ms.toFixed(1)}ms</div>
+        <div className="text-right font-mono">
+          <div className="text-[11px] text-zinc-400">
+            {enriched?.timestamp ? new Date(enriched.timestamp).toLocaleTimeString('en-US', { hour12: false }) : ''}
+          </div>
+          <div className="text-[9px] text-zinc-600 mt-0.5">
+            {enriched?.timestamp ? new Date(enriched.timestamp).toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) : ''}
+          </div>
+          <div className="text-[10px] text-indigo-400/70 mt-1 font-semibold">
+            ⚡ {currentResponse.pipeline_latency_ms.toFixed(2)}ms pipeline
+          </div>
         </div>
       </div>
 
-      {/* Structural Context Details */}
-      {enriched?.structural_context && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-950/60 rounded-xl p-3 border border-slate-800/80 font-mono text-xs">
-          <div>
-            <span className="text-[10px] text-slate-500 block">SOURCE IP</span>
-            <span className="text-cyan-300 font-semibold">{enriched.structural_context.source_ip}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-slate-500 block">TARGET ASSET</span>
-            <span className="text-indigo-300 font-semibold">{enriched.structural_context.target_ip}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-slate-500 block">CRITICALITY</span>
-            <span className="text-amber-400 font-semibold">{enriched.structural_context.criticality}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-slate-500 block">ZONE</span>
-            <span className="text-slate-300">{enriched.structural_context.zone}</span>
-          </div>
-        </div>
-      )}
+      <div className="p-6 space-y-6">
 
-      {/* Security Flags */}
-      {enriched?.security_flags && enriched.security_flags.length > 0 && (
-        <div className="space-y-1.5">
-          <span className="text-[11px] font-mono text-slate-400 flex items-center space-x-1">
-            <Tag className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Active Security Flags:</span>
-          </span>
-          <div className="flex flex-wrap gap-2">
-            {enriched.security_flags.map((flag, idx) => (
-              <span
-                key={idx}
-                className={`text-[11px] font-mono px-2.5 py-0.5 rounded-md border ${getFlagBadge(flag)}`}
+        {/* ── Network Context Grid ──────────────────── */}
+        {ctx && (
+          <div>
+            <div className="flex items-center gap-1.5 mb-3">
+              <Network className="w-3.5 h-3.5 text-zinc-500" />
+              <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Network Context</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-px overflow-hidden rounded-xl border border-white/[0.05] bg-white/[0.02]">
+              <ContextCell label="Source IP" value={ctx.source_ip} icon={<Globe className="w-3 h-3" />} />
+              <ContextCell label="Target IP" value={ctx.target_ip} icon={<Globe className="w-3 h-3" />} />
+              <ContextCell
+                label="Criticality"
+                value={ctx.criticality}
+                valueClass={getCriticalityStyle(ctx.criticality)}
+              />
+              <ContextCell label="Zone" value={ctx.zone || '—'} />
+            </div>
+          </div>
+        )}
+
+        {/* ── Guardrail Result ──────────────────────── */}
+        {currentResponse.guardrail && (
+          <div className={`rounded-xl border p-4 ${
+            currentResponse.guardrail.status === 'blocked'
+              ? 'bg-red-950/20 border-red-900/40'
+              : 'bg-emerald-950/15 border-emerald-900/30'
+          }`}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                {currentResponse.guardrail.status === 'blocked'
+                  ? <ShieldAlert className="w-4 h-4 text-red-400" />
+                  : <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                }
+                <span className="text-[11px] font-semibold font-mono uppercase tracking-wider text-zinc-200">
+                  SLM Guardrail
+                </span>
+                <span className={`text-[9px] px-2 py-0.5 rounded-full border font-bold font-mono tracking-widest ${
+                  currentResponse.guardrail.status === 'blocked'
+                    ? 'bg-red-500/10 text-red-400 border-red-500/25'
+                    : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                }`}>
+                  {currentResponse.guardrail.status.toUpperCase()}
+                </span>
+              </div>
+              <div className="text-right font-mono text-[10px]">
+                <div className="text-zinc-400">
+                  Conf: <span className="text-zinc-200 font-bold">{(currentResponse.guardrail.confidence * 100).toFixed(0)}%</span>
+                </div>
+                <div className="text-zinc-600">
+                  {currentResponse.guardrail.latency_ms.toFixed(1)}ms
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── Security Flags ────────────────────────── */}
+        {enriched?.security_flags && enriched.security_flags.length > 0 && (
+          <div>
+            <div className="flex items-center gap-1.5 mb-3">
+              <Tag className="w-3.5 h-3.5 text-zinc-500" />
+              <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">
+                Security Flags
+              </span>
+              <span className="ml-auto text-[9px] font-mono text-zinc-600 bg-zinc-800/60 border border-zinc-700/40 px-1.5 py-0.5 rounded-full">
+                {enriched.security_flags.length}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {enriched.security_flags.map((flag, idx) => {
+                const meta = FLAG_META[flag];
+                return (
+                  <span
+                    key={idx}
+                    className={`inline-flex items-center gap-1.5 text-[10px] font-mono px-2.5 py-1.5 rounded-lg border font-medium ${
+                      meta ? meta.cls : 'bg-zinc-800/60 text-zinc-300 border-zinc-700/50'
+                    }`}
+                  >
+                    {meta?.icon}
+                    {meta?.label || flag}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ── Sanitized Payload ─────────────────────── */}
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-1.5">
+              <Code className="w-3.5 h-3.5 text-zinc-500" />
+              <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">Sanitized Payload</span>
+            </div>
+            {payload.length > 300 && (
+              <button
+                type="button"
+                onClick={() => setShowFullPayload(!showFullPayload)}
+                className="flex items-center gap-1 text-[9px] font-mono text-indigo-400 hover:text-indigo-300 transition-colors"
               >
-                {flag}
-              </span>
-            ))}
+                {showFullPayload ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                {showFullPayload ? 'Collapse' : `Expand (${payload.length} chars)`}
+              </button>
+            )}
+          </div>
+          <div className="enterprise-input rounded-xl p-4">
+            <pre className="font-mono text-[11px] text-zinc-300 whitespace-pre-wrap break-all leading-relaxed">
+              {displayPayload}{!showFullPayload && payload.length > 300 ? '...' : ''}
+            </pre>
           </div>
         </div>
-      )}
 
-      {/* Sanitized Encapsulated Payload Box */}
-      <div className="space-y-1.5">
-        <span className="text-[11px] font-mono text-slate-400 flex items-center space-x-1">
-          <Code className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Sanitized XML-Encapsulated Payload:</span>
-        </span>
-        <div className="bg-slate-950/95 border border-slate-800 rounded-xl p-3 font-mono text-xs text-cyan-300 overflow-x-auto shadow-inner">
-          <pre className="whitespace-pre-wrap break-all leading-relaxed">
-            {currentResponse.processed_payload || enriched?.sanitized_payload}
-          </pre>
-        </div>
+        {/* ── Sandbox / Container Isolation ────────── */}
+        {currentResponse.sandbox_confirmation && (
+          <div className="rounded-xl border border-red-500/25 bg-red-950/15 overflow-hidden">
+            <div className="h-px w-full bg-gradient-to-r from-transparent via-red-500/50 to-transparent" />
+            <div className="p-5">
+              <div className="flex items-center gap-2 mb-4">
+                <ShieldAlert className="w-4 h-4 text-red-400" />
+                <span className="text-[11px] font-mono font-bold text-red-400 uppercase tracking-wider">
+                  Autonomous Container Isolation
+                </span>
+                <span className="ml-auto">
+                  <span className="status-dot-error block" />
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-4 font-mono text-[11px]">
+                <div>
+                  <span className="text-[9px] text-zinc-600 block mb-1.5 uppercase tracking-wider">Container ID</span>
+                  <code className="text-zinc-300 bg-black/40 px-2.5 py-1.5 rounded-lg border border-white/[0.05] block truncate">
+                    {currentResponse.sandbox_confirmation.container_id}
+                  </code>
+                </div>
+                <div>
+                  <span className="text-[9px] text-zinc-600 block mb-1.5 uppercase tracking-wider">Severed Target</span>
+                  <code className="text-red-400 bg-red-950/30 px-2.5 py-1.5 rounded-lg border border-red-900/50 block">
+                    ✂ {currentResponse.sandbox_confirmation.target_ip}
+                  </code>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── SSE Validation Summary (if available) ── */}
+        {currentResponse.sse_validation && (
+          <div className={`rounded-xl border p-4 ${
+            currentResponse.simulation_valid
+              ? 'bg-emerald-950/10 border-emerald-900/30'
+              : 'bg-amber-950/10 border-amber-900/30'
+          }`}>
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <Info className="w-3.5 h-3.5 text-zinc-500" />
+                <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider font-semibold">
+                  SSE Graph Validation
+                </span>
+              </div>
+              <span className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                currentResponse.simulation_valid
+                  ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25'
+                  : 'text-amber-400 bg-amber-500/10 border-amber-500/25'
+              }`}>
+                {currentResponse.sse_validation.status}
+              </span>
+            </div>
+            {currentResponse.sse_validation.reason && (
+              <p className="text-[11px] text-zinc-400 font-mono leading-relaxed">
+                {currentResponse.sse_validation.reason}
+              </p>
+            )}
+          </div>
+        )}
       </div>
-
-      {/* Active Closed-Loop Docker Sandbox Isolation Confirmation */}
-      {currentResponse.sandbox_confirmation && (
-        <div className="mt-4 border border-rose-500/30 bg-rose-950/20 rounded-xl p-4 shadow-[0_0_15px_rgba(244,63,94,0.15)]">
-          <span className="text-[11px] font-mono font-bold text-rose-400 flex items-center space-x-2 mb-2 uppercase tracking-wide">
-            <ShieldAlert className="w-4 h-4" />
-            <span>Autonomous Container Isolation Executed</span>
-          </span>
-          <div className="grid grid-cols-2 gap-3 font-mono text-[10px]">
-            <div>
-              <span className="text-slate-500 block mb-0.5">CONTAINER ID</span>
-              <span className="text-slate-300 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800">
-                {currentResponse.sandbox_confirmation.container_id}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block mb-0.5">TARGET IP NETWORK</span>
-              <span className="text-rose-300 font-bold bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800">
-                SEVERED: {currentResponse.sandbox_confirmation.target_ip}
-              </span>
-            </div>
-            <div className="col-span-2">
-              <span className="text-slate-500 block mb-0.5">ISOLATION TIMESTAMP (UTC)</span>
-              <span className="text-slate-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 inline-block">
-                {currentResponse.sandbox_confirmation.timestamp}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
+
+const ContextCell: React.FC<{
+  label: string;
+  value: string;
+  icon?: React.ReactNode;
+  valueClass?: string;
+}> = ({ label, value, icon, valueClass }) => (
+  <div className="bg-black/20 backdrop-blur-sm p-3.5">
+    <div className="flex items-center gap-1.5 mb-1.5">
+      {icon && <span className="text-zinc-600">{icon}</span>}
+      <span className="text-[9px] font-mono text-zinc-600 uppercase tracking-widest">{label}</span>
+    </div>
+    <span className={`text-[12px] font-mono font-medium block ${
+      valueClass || 'text-zinc-200'
+    } ${valueClass ? 'px-2 py-0.5 rounded-md inline-block' : ''}`}>
+      {value}
+    </span>
+  </div>
+);

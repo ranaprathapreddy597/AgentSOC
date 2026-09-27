@@ -129,35 +129,11 @@ class PerceptionLayer:
             "security_flags": security_flags
         }
 
-        # 5. Multi-Agent Swarm Reasoning & Hypothesis Generation
-        hypothesis = await self.schema_enforcer.generate_hypothesis(enriched_incident, guardrail_result["status"])
-
-        # 6. Structural Simulation & Composite Risk Scoring
-        sim_valid = self.simulation_engine.validate_attack_path(source_ip, target_ip)
-        containment = 0.9 if guardrail_result["status"] == "blocked" else 0.3
-        risk_score = self.simulation_engine.calculate_composite_score(containment, hypothesis.confidence_score)
-
-        # 7. Adaptive Containment Workflow & WORM Audit Reference
-        workflow = self.playbook_generator.generate_workflow(hypothesis, risk_score)
-        audit_ref = self.audit_logger.log_incident({
-            "incident_id": incident_id,
-            "status": guardrail_result["status"],
-            "enriched_incident": enriched_incident,
-            "risk_score": risk_score,
-            "hypothesis": hypothesis.model_dump()
-        })
-
+        # 5. Return Clean EIO (Delegating advanced reasoning to downstream MAED/SSE layers)
         latency = (time.perf_counter() - start_time) * 1000
 
         return {
             "status": "success" if guardrail_result["status"] == "allowed" else "rejected",
-            "guardrail": guardrail_result,
             "enriched_incident_object": enriched_incident,
-            "incident_hypothesis": hypothesis.model_dump(),
-            "simulation_valid": sim_valid,
-            "composite_risk_score": risk_score,
-            "playbook_workflow": workflow,
-            "audit_log_ref": audit_ref,
-            "processed_payload": final_payload,
             "pipeline_latency_ms": latency
         }
