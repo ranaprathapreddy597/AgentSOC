@@ -238,11 +238,20 @@ class MultiAgentEpistemicDebate:
             
             if similarity > 0.90:
                 logger.info("[MAED] Early-stopping engaged: Red and Blue achieved >90% consensus. Bypassing Judge.")
+                threat_level = red_output.get("severity", "HIGH").upper()
+                
+                # BUGFIX: Similarity means "agreement", not "danger". 
+                # If they 100% agree the log is safe, the attack confidence must be low.
+                if threat_level in ["LOW", "MEDIUM"]:
+                    attack_confidence = 10
+                else:
+                    attack_confidence = int(similarity * 100)
+                
                 hypothesis = {
-                    "threat_level": red_output.get("severity", "HIGH"),
+                    "threat_level": threat_level,
                     "technique_id": red_output.get("techniques", ["T0000"])[0],
                     "recommended_action": blue_output.get("mitigations", ["Monitor"])[0] if isinstance(blue_output.get("mitigations"), list) else "Monitor",
-                    "consensus_score": int(similarity * 100),
+                    "consensus_score": attack_confidence,
                     "maed_consensus_score": similarity
                 }
             else:
