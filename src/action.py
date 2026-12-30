@@ -16,7 +16,7 @@ class AdaptivePlaybook:
         Generates automated remediation steps based on risk threshold.
         Threshold > 0.6 triggers high-impact containment; <= 0.6 triggers monitoring/rotation.
         """
-        if risk_score > 0.6:
+        if risk_score >= 0.40:
             primary_action = "Isolate Host"
             steps = [
                 "1. Isolate Host from internal subnet via EDR API",

@@ -1,6 +1,6 @@
 """
 AgentSOC - Zero-Trust PII Redactor Layer (redactor.py)
-IEEE Publication Grade Cryptographic PII Masking Engine using Microsoft Presidio & Deterministic SHA256 Hashing
+IEEE Publication Grade Cryptographic PII Masking Engine using Deterministic SHA256 Hashing and Compiled Regex
 """
 
 import hashlib
@@ -10,14 +10,10 @@ from typing import Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
 
-try:
-    from presidio_analyzer import AnalyzerEngine
-    from presidio_anonymizer import AnonymizerEngine
-    from presidio_anonymizer.entities import OperatorConfig
-    HAS_PRESIDIO = True
-except Exception as e:
-    logger.warning(f"[Zero-Trust Redactor] Presidio/Spacy notice ({e}). Falling back to regex PII redactor.")
-    HAS_PRESIDIO = False
+# Pre-compile regex patterns for sub-millisecond Edge-AI SLA
+IP_PATTERN = re.compile(r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b')
+EMAIL_PATTERN = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b')
+TOKEN_PATTERN = re.compile(r'TOKEN:[a-f0-9]{16}')
 
 
 class ZeroTrustPIIRedactor:
@@ -31,24 +27,6 @@ class ZeroTrustPIIRedactor:
     def __init__(self):
         # The Stateful Vault: Maps TOKEN:XXXX -> true raw value for rehydration
         self._token_vault: Dict[str, str] = {}
-        self.analyzer = None
-        self.anonymizer = None
-
-        if HAS_PRESIDIO:
-            try:
-                self.analyzer = AnalyzerEngine()
-                self.anonymizer = AnonymizerEngine()
-                # Cold-start warmup run to allocate NLP pipeline
-                self.analyzer.analyze(
-                    text="warmup 127.0.0.1 admin@example.com",
-                    entities=["IP_ADDRESS", "PERSON", "EMAIL_ADDRESS"],
-                    language="en"
-                )
-                logger.info("[Zero-Trust Redactor] Initialized Microsoft Presidio Analyzer & Anonymizer.")
-            except Exception as e:
-                logger.warning(f"[Zero-Trust Redactor] Presidio init fallback ({e}). Using regex redactor.")
-                self.analyzer = None
-                self.anonymizer = None
 
     def _hash_pii_token(self, pii_text: str) -> str:
         """
@@ -62,45 +40,43 @@ class ZeroTrustPIIRedactor:
         self._token_vault[token] = pii_text
         return token
 
-    def redact_payload(self, raw_log_text: str) -> str:
+    def redact_payload(self, raw_log_text: str) -> Dict[str, Any]:
         """
-        Redacts raw security log text using Presidio NLP entity extraction or regex fallback.
+        Redacts raw security log text using highly optimized compiled regex for sub-millisecond SLA.
+        Returns the redacted string alongside rich telemetry.
         """
+        import time
+        t0 = time.perf_counter()
+        
         if not raw_log_text:
-            return ""
+            return {"redacted_text": "", "matches": [], "execution_time_ms": 0.0}
 
-        if self.analyzer is not None and self.anonymizer is not None:
-            try:
-                results = self.analyzer.analyze(
-                    text=raw_log_text,
-                    entities=["IP_ADDRESS", "PERSON", "EMAIL_ADDRESS"],
-                    language="en"
-                )
-                if results:
-                    operators = {
-                        "DEFAULT": OperatorConfig("custom", {"lambda": self._hash_pii_token})
-                    }
-                    anonymized = self.anonymizer.anonymize(
-                        text=raw_log_text,
-                        analyzer_results=results,
-                        operators=operators
-                    )
-                    return anonymized.text
-            except Exception as e:
-                logger.error(f"[Zero-Trust Redactor] Presidio redaction failed ({e}). Falling back to regex.")
-
-        # High-Speed Deterministic Regex Fallback (Sub-millisecond Edge-AI SLA)
         redacted = raw_log_text
+        matches_info = []
+
+        # High-Speed Deterministic Regex
+        def replace_ip(m):
+            token = self._hash_pii_token(m.group(0))
+            matches_info.append({"rule": "IPv4_Standard", "match": m.group(0), "token": token})
+            return token
+            
+        def replace_email(m):
+            token = self._hash_pii_token(m.group(0))
+            matches_info.append({"rule": "Email_Address", "match": m.group(0), "token": token})
+            return token
 
         # 1. Match IPv4 Addresses
-        ip_pattern = r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b'
-        redacted = re.sub(ip_pattern, lambda m: self._hash_pii_token(m.group(0)), redacted)
+        redacted = IP_PATTERN.sub(replace_ip, redacted)
 
         # 2. Match Email Addresses
-        email_pattern = r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b'
-        redacted = re.sub(email_pattern, lambda m: self._hash_pii_token(m.group(0)), redacted)
-
-        return redacted
+        redacted = EMAIL_PATTERN.sub(replace_email, redacted)
+        
+        t1 = time.perf_counter()
+        return {
+            "redacted_text": redacted,
+            "matches": matches_info,
+            "execution_time_ms": (t1 - t0) * 1000
+        }
 
     async def rehydrate_playbook(self, playbook_data: Any) -> Any:
         """
@@ -109,10 +85,8 @@ class ZeroTrustPIIRedactor:
         for a human SOC analyst.
         """
         if isinstance(playbook_data, str):
-            # O(1) Dictionary Lookup per token instead of O(N) loop across the entire vault
-            # This completely neutralizes the memory-leak slowdown as the vault grows.
-            return re.sub(
-                r'TOKEN:[a-f0-9]{16}',
+            # O(1) Dictionary Lookup per token
+            return TOKEN_PATTERN.sub(
                 lambda m: self._token_vault.get(m.group(0), m.group(0)),
                 playbook_data
             )

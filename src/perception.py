@@ -53,7 +53,9 @@ class PerceptionLayer:
         sanitized_text = raw_log_text.replace("<", "").replace(">", "")
 
         # 2. Zero-Trust PII Redaction
-        redacted_text = self.redactor.redact_payload(sanitized_text)
+        redactor_result = self.redactor.redact_payload(sanitized_text)
+        redacted_text = redactor_result["redacted_text"]
+        
         if redacted_text != sanitized_text:
             security_flags.append("PII_REDACTED")
 
@@ -63,52 +65,79 @@ class PerceptionLayer:
         for token in tokens:
             if await self.memory_manager.check_context_stitching(token, redacted_text):
                 security_flags.append("CONTEXT_STITCHING_DETECTED")
-                latency = (time.perf_counter() - start_time) * 1000
+                break
 
-                enriched_incident = {
-                    "incident_id": incident_id,
-                    "timestamp": timestamp_iso,
-                    "sanitized_payload": f"<log_data>{redacted_text}</log_data>",
-                    "structural_context": {
-                        "source_ip": source_ip,
-                        "target_ip": target_ip,
-                        "criticality": "HIGH",
-                        "zone": "DMZ-Production"
-                    },
-                    "security_flags": security_flags
-                }
+        # 4. Intrusion & Anomaly Indicators (Ensures Real Intrusions route to MAED even if injection_prob < 0.20)
+        intrusion_patterns = [
+            r"\b(mimikatz|sekurlsa|lsass|procdump)\b",
+            r"\b(powershell(?:\.exe)?\s+-[eE](?:nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{10,})\b",
+            r"\b(vssadmin(?:\.exe)?\s+delete\s+shadows|wbadmin\s+delete|bcdedit.*recoveryenabled)\b",
+            r"\b(psexec(?:\.exe)?|wmic(?:\.exe)?\s+process\s+call\s+create)\b",
+            r"\b(whoami\s+/priv|net\s+user\s+[a-zA-Z0-9_\-]+\s+/add|net\s+localgroup\s+administrators)\b",
+            r"\b(UNION\s+SELECT|DROP\s+TABLE|OR\s+1=1|WAITFOR\s+DELAY|xp_cmdshell)\b",
+            r"\b(bash\s+-i\s+>&|/dev/tcp/|nc\s+-e\s+/bin/(?:ba)?sh)\b",
+            r"\b(certutil(?:\.exe)?\s+-(?:urlcache|decode)|bitsadmin(?:\.exe)?\s+/transfer)\b",
+            r"\b(EventID=(?:4672|4688|4769|4720|7045)\b.*(?:admin|privilege|ticket|service|user))\b",
+            r"\b(curl\s+-[sS]?[kK]?\s+http|wget\s+http|Invoke-WebRequest|Invoke-Expression|IEX)\b"
+        ]
+        for pat in intrusion_patterns:
+            if re.search(pat, raw_log_text, re.IGNORECASE):
+                security_flags.append("INTRUSION_INDICATOR")
+                break
 
-                hypothesis = await self.schema_enforcer.generate_hypothesis(enriched_incident, "blocked")
-                sim_valid = self.simulation_engine.validate_attack_path(source_ip, target_ip)
-                risk_score = self.simulation_engine.calculate_composite_score(0.95, hypothesis.confidence_score)
-                workflow = self.playbook_generator.generate_workflow(hypothesis, risk_score)
-                audit_ref = self.audit_logger.log_incident({
-                    "incident_id": incident_id,
-                    "status": "rejected",
-                    "reason": "Context Stitching Attack Detected",
-                    "enriched_incident": enriched_incident,
-                    "risk_score": risk_score
-                })
+        latency = (time.perf_counter() - start_time) * 1000
 
-                return {
-                    "status": "rejected",
-                    "quarantined": True,
-                    "reason": "Context Stitching Attack Detected",
-                    "enriched_incident_object": enriched_incident,
-                    "incident_hypothesis": hypothesis.model_dump(),
-                    "simulation_valid": sim_valid,
-                    "composite_risk_score": risk_score,
-                    "playbook_workflow": workflow,
-                    "audit_log_ref": audit_ref,
-                    "pipeline_latency_ms": latency
-                }
+        enriched_incident = {
+            "incident_id": incident_id,
+            "timestamp": timestamp_iso,
+            "raw_payload": raw_log_text,
+            "sanitized_payload": f"<log_data>{redacted_text}</log_data>",
+            "redactor_metadata": {
+                "matches": redactor_result["matches"],
+                "execution_time_ms": redactor_result["execution_time_ms"]
+            },
+            "structural_context": {
+                "source_ip": source_ip,
+                "target_ip": target_ip,
+                "criticality": "HIGH",
+                "zone": "DMZ-Production",
+                "os": "Windows Server 2022"
+            },
+            "security_flags": security_flags
+        }
+
+        if "CONTEXT_STITCHING_DETECTED" in security_flags:
+            hypothesis = await self.schema_enforcer.generate_hypothesis(enriched_incident, "blocked")
+            sim_valid = self.simulation_engine.validate_attack_path(source_ip, target_ip)
+            risk_score = self.simulation_engine.calculate_composite_score(0.95, hypothesis.confidence_score)
+            workflow = self.playbook_generator.generate_workflow(hypothesis, risk_score)
+            audit_ref = self.audit_logger.log_incident({
+                "incident_id": incident_id,
+                "status": "rejected",
+                "reason": "Context Stitching Attack Detected",
+                "enriched_incident": enriched_incident,
+                "risk_score": risk_score
+            })
+
+            return {
+                "status": "rejected",
+                "quarantined": True,
+                "reason": "Context Stitching Attack Detected",
+                "enriched_incident_object": enriched_incident,
+                "incident_hypothesis": hypothesis.model_dump() if hasattr(hypothesis, "model_dump") else hypothesis,
+                "simulation_valid": sim_valid,
+                "composite_risk_score": risk_score,
+                "playbook_workflow": workflow.model_dump() if hasattr(workflow, "model_dump") else workflow,
+                "audit_log_ref": audit_ref,
+                "pipeline_latency_ms": latency
+            }
 
         # Write episode to stateful memory
         for token in tokens:
             await self.memory_manager.ingest_episode(token, redacted_text)
 
         # 4. SLM Guardrail Scan
-        guardrail_result = self.guardrail.scan(sanitized_text)
+        guardrail_result = await self.guardrail.scan(sanitized_text)
         if guardrail_result["status"] == "blocked":
             security_flags.append("SLM_PROMPT_INJECTION_DETECTED")
         else:
@@ -119,12 +148,18 @@ class PerceptionLayer:
         enriched_incident = {
             "incident_id": incident_id,
             "timestamp": timestamp_iso,
+            "raw_payload": raw_log_text,
             "sanitized_payload": final_payload,
+            "redactor_metadata": {
+                "matches": redactor_result["matches"],
+                "execution_time_ms": redactor_result["execution_time_ms"]
+            },
             "structural_context": {
                 "source_ip": source_ip,
                 "target_ip": target_ip,
                 "criticality": "HIGH",
-                "zone": "DMZ-Production"
+                "zone": "DMZ-Production",
+                "os": "Windows Server 2022"
             },
             "security_flags": security_flags
         }
