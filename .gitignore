@@ -51,3 +51,29 @@ data/
 /fix_*.py
 /fixer.py
 /test_*.py
+/add_button.py
+/rewrite_layers.py
+/scratch_test.py
+/ui_overhaul.py
+/update_main.py
+
+# Local Model Weights
+models/
+
+# Local Generated Reports & Academic/Submission Artifacts
+*.pdf
+*.docx
+FINAL_IJIT_UPLOAD/
+FINAL_SNCS_UPLOAD/
+output/
+overleaf_edgesoc/
+submission/
+submission_audit/
+submition/
+tmp/
+paper_citations.tex
+references.bib
+asr_evaluation_report.md
+load_test_results.md
+offline_evaluation_report.md
+user_*.txt

@@ -30,22 +30,22 @@ AgentSOC follows a hybrid edge-AI approach where sensitive data is scrubbed at t
 ## 🛠️ Technology Stack
 
 ### Frontend
-- React 18 and TypeScript
+- React 19 and TypeScript
 - Vite
-- Tailwind CSS and shadcn/ui
+- Tailwind CSS
 - Lucide React
 
 ### Backend
 - FastAPI and Uvicorn
-- Python 3.13 with uv
+- Python 3.12+ / 3.13 with uv
 - Pydantic for schema enforcement
 
 ### AI and Data Layer
-- LLM engine: LM Studio (Qwen 2.5 / Llama 3)
-- SLM guardrail: Hugging Face ONNX Runtime
-- Graph memory: KùzuDB
-- Vector memory: Qdrant
-- NLP and masking: Microsoft Presidio and SpaCy
+- LLM engine: OpenAI-compatible local server (defaults to `http://localhost:13305/api/v1` with `phi4-mini-it-4b-FLM`, configurable via `config.py` / env vars)
+- SLM guardrail: DeBERTa-v3 ONNX Runtime (DirectML with CPU fallback)
+- Graph memory: KùzuDB (bounded 3-hop dependency checks)
+- Vector memory: Qdrant (optional)
+- Masking: Compiled regex with deterministic SHA-256 tokenization and rehydration vault
 
 ---
 
@@ -54,14 +54,14 @@ AgentSOC follows a hybrid edge-AI approach where sensitive data is scrubbed at t
 AgentSOC is designed to run locally without requiring external cloud dependencies.
 
 ### Prerequisites
-- uv for Python package management
-- Node.js and npm for the frontend
-- LM Studio running locally at http://localhost:1234/v1
+- uv (or Python 3.12+) for backend dependencies
+- Node.js 24+ and npm for the frontend dashboard and test runner
+- An OpenAI-compatible local LLM server (optional for fast-path triage; defaults to `LLM_BASE_URL=http://localhost:13305/api/v1`)
 
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/yourusername/AgentSOC.git
+git clone https://github.com/ranaprathapreddy597/AgentSOC.git
 cd AgentSOC
 ```
 
@@ -69,8 +69,15 @@ cd AgentSOC
 
 ```bash
 uv pip install -r requirements.txt
-uv run uvicorn src.main:app --host 0.0.0.0 --port 8000
+uv run uvicorn src.main:app --host 127.0.0.1 --port 8000
 ```
+
+Environment variables supported by [`config.py`](config.py) and [`src/guardrail.py`](src/guardrail.py):
+- `LLM_BASE_URL` (default: `http://localhost:13305/api/v1`)
+- `LLM_API_KEY` (default: `lm-studio`)
+- `LLM_MODEL` (default: `phi4-mini-it-4b-FLM`)
+- `GUARDRAIL_MODEL_DIR` (default: `./models`)
+- `ONNX_EXECUTION_PROVIDER` (default: `VitisAIExecutionProvider`)
 
 ### 3. Start the SOC Dashboard
 
@@ -86,8 +93,18 @@ Open http://localhost:5173 to access the dashboard.
 
 ## 🧪 Running the Test Suite
 
+Backend tests:
+
 ```bash
 uv run pytest tests/ -v
+```
+
+Frontend tests and production build:
+
+```bash
+cd agentsoc-frontend
+npm test
+npm run build
 ```
 
 ---
@@ -110,3 +127,21 @@ Rana Prathap Reddy
 
 - AI Systems Architect and Backend Developer
 - Focus: agentic workflows, RAG, and high-performance cybersecurity automation
+
+---
+
+## 📚 References & Citation
+
+If you use AgentSOC or EdgeSOC in your research, please cite the published IEEE paper:
+
+```bibtex
+@inproceedings{agentsoc2026,
+  author    = {Joyjit Roy and Samaresh Kumar Singh},
+  title     = {AgentSOC: A Multi-Layer Agentic AI Framework for Security Operations Automation},
+  booktitle = {2026 IEEE 5th International Conference on AI in Cybersecurity (ICAIC)},
+  year      = {2026},
+  publisher = {IEEE}
+}
+```
+
+> [11] Joyjit Roy and Samaresh Kumar Singh, "AgentSOC: A Multi-Layer Agentic AI Framework for Security Operations Automation," *2026 IEEE 5th International Conference on AI in Cybersecurity (ICAIC)*, 2026.
