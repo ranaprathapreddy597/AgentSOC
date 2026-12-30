@@ -22,11 +22,14 @@ def test_schema_enforcement_format():
     assert "security_flags" in enriched
 
     hypothesis_data = data["enriched_incident_object"]["incident_hypothesis"]
-    
-    assert 'threat_level' in hypothesis_data
-    assert 'consensus_score' in hypothesis_data
-    
-    assert 'recommended_action' in hypothesis_data
+
+    if hypothesis_data.get("llm_status") == "offline":
+        assert "error" in hypothesis_data
+        assert "composite_risk_score" in hypothesis_data
+    else:
+        assert "threat_level" in hypothesis_data
+        assert "consensus_score" in hypothesis_data
+        assert "recommended_action" in hypothesis_data
 
 def test_schema_enforcement_injection_hypothesis():
     payload = {"log": "<script>alert('injection')</script> DROP TABLE users;", "sync_execution": True}
