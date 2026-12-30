@@ -3,52 +3,27 @@ export interface StructuralContext {
   target_ip: string;
   criticality: string;
   zone: string;
+  os?: string;
 }
 
 export interface EnrichedIncidentObject {
   incident_id: string;
   timestamp: string;
   sanitized_payload: string;
-  structural_context: {
-    source_ip: string;
-    target_ip: string;
-    criticality: string;
-    zone: string;
+  raw_payload?: string;
+  redactor_metadata?: {
+    matches: Array<{
+      match: string;
+      token: string;
+      rule: string;
+    }>;
+    execution_time_ms: number;
   };
+  structural_context: StructuralContext;
   security_flags: string[];
   // Raw EIO fields from backend (mapped in App.tsx)
-  incident_hypothesis?: {
-    threat_level?: string;
-    suspected_tactic?: string;
-    consensus_score?: number;
-    maed_consensus_score?: number;
-    confidence?: number;
-    technique_id?: string;
-    recommended_action?: string;
-    counterfactual_hypotheses?: string[];
-    llm_status?: string;
-    red_agent_hypothesis?: string;
-    blue_agent_hypothesis?: string;
-    red_tactics?: string[];
-    blue_tactics?: string[];
-    red_techniques?: string[];
-    blue_techniques?: string[];
-    blue_mitigations?: string[];
-    arbitration_verdict?: string;
-  };
-  sse_validation?: {
-    status?: string;
-    reason?: string;
-    feasibility?: string;
-    recommended_mitigations?: string[];
-    containment_playbook?: {
-      action?: string;
-      mode?: string;
-      risk_score?: number;
-    };
-    graph_path_verified?: boolean;
-    active_alerts_weight?: number;
-  };
+  incident_hypothesis?: any;
+  sse_validation?: any;
   sandbox_event?: {
     status: string;
     container_id: string;
@@ -59,10 +34,12 @@ export interface EnrichedIncidentObject {
 
 export interface IncidentHypothesis {
   attack_type: string;
+  threat_level?: string;
   confidence_score: number;
   mitre_tactics: string[];
   recommended_action: string;
   llm_status?: string;
+  error?: string;
   // Extended fields
   red_agent_hypothesis?: string;
   blue_agent_hypothesis?: string;
@@ -73,12 +50,19 @@ export interface IncidentHypothesis {
   blue_mitigations?: string[];
   arbitration_verdict?: string;
   technique_id?: string;
+  llm_metrics?: {
+    tokens_generated: number;
+    vulkan_latency_ms: number;
+    inference_speed_tps: number;
+  };
 }
 
 export interface GuardrailResult {
   status: "allowed" | "blocked";
   confidence: number;
   latency_ms: number;
+  hardware_target?: string;
+  malicious_span?: string | null;
 }
 
 export interface SSEValidation {
@@ -93,6 +77,8 @@ export interface SSEValidation {
     mode?: string;
     risk_score?: number;
   };
+  cypher_query?: string;
+  details?: string;
 }
 
 export interface PlaybookWorkflow {
@@ -127,4 +113,13 @@ export interface IngestResponse {
   sse_validation?: SSEValidation;
   // Pipeline layer raw data
   _raw_eio?: any;
+  layer_latencies?: {
+    perception?: number;
+    guardrail?: number;
+    maed?: number;
+    sse?: number;
+  };
+  routing_decision?: string;
+  fast_path?: boolean;
 }
+

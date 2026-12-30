@@ -67,7 +67,7 @@ export const Header: React.FC<HeaderProps> = ({ latestLatencyMs, totalEvents, th
   };
 
   return (
-    <header className="enterprise-glass sticky top-0 z-50 px-4 md:px-6">
+    <header className="sticky top-0 z-50 px-4 md:px-6 bg-[#07090D]/95 backdrop-blur-md border-b border-[var(--border-subtle)]">
       {/* Top accent line */}
       <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-500/50 to-transparent" />
 

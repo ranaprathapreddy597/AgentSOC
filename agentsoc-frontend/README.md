@@ -1,75 +1,51 @@
-# React + TypeScript + Vite
+# AgentSOC dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A React and TypeScript security workspace with an overview, event history, and log analysis.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+From this directory, run `npm install` if dependencies are missing, then `npm run dev`.
+From the repository root, start the backend with `.venv/Scripts/python.exe -m uvicorn src.main:app --host 127.0.0.1 --port 8000`.
+Open the local URL printed by Vite (normally http://127.0.0.1:5173).
 
-## React Compiler
+The dashboard uses the current browser hostname on port 8000 by default. To use another backend, copy `.env.example` to `.env.local`, set `VITE_API_URL`, and restart Vite. HTTPS pages require an HTTPS backend with WSS support.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Workspace
 
-## Expanding the ESLint configuration
+- **Overview:** recorded event counts, flagged events, blocked inputs, average processing time, event activity, and severity distribution. All metrics follow the selected date range.
+- **Events:** search by classification, incident ID, address, flag, or payload; filter severity; paginate; and export the exact filtered results as JSON.
+- **Analyze log:** paste a log or choose an example. The HTTP request waits for its own completed analysis; websocket delivery updates history independently and is deduplicated by incident ID.
+- **Examples:** health checks and prompt injection for fast checks; sign-in activity, credential theft, and lateral movement for AI investigation; ransomware activity as a critical attack scenario. These are log text, never executable actions. Labels describe intended paths; the backend determines the actual route and severity.
+- **Layers:** new results record the actual output from preparation, input safety, AI analysis, and response validation. Each layer includes its status, timing, a short explanation, readable findings, and JSON export. Expand several layers together to compare them. Intermediate masked values are preserved before downstream changes and final rehydration.
+- **Complete EIO:** the EIO tab shows every field in the final enriched incident object. Switch to Full event for routing, timings, and all recorded layer outputs. Search highlights values without removing content; copy and download export the complete selected object. Earlier events without snapshots remain inspectable through their final EIO.
+- **Last analysis:** reopen the result of your last submission from the analysis form. Quick guide has one entry in the sidebar.
+- **Event details:** inspect context, original and sanitized evidence, input safety, reasoning, graph validation, and response recommendations. Export a Markdown report or copy backend JSON.
+- **Response:** isolation is available only for a known target with a feasible isolation recommendation. It requires a separate review and confirmation. Failures are surfaced, and simulated isolation is explicitly labeled. Backend validation also enforces these constraints.
+- **Preview demo:** optional sample data is clearly marked and cannot execute response actions. Demo exports are marked as demo data.
+- **Appearance:** dark and light themes, responsive navigation, keyboard focus states, native modal focus management, and reduced-motion support.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Data behavior
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+History loads up to 500 completed events from `/api/incidents` and refreshes after websocket reconnection. The backend currently keeps events in memory, so restarting it clears its history. Missing results are shown as unavailable; the dashboard does not manufacture risk scores, attack mappings, timings, or validation success. Timestamps use the browser's local timezone.
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+The AI model connection is reported separately from backend and event-stream connections. Fast-route checks can run while the AI model is offline; deeper analysis may require manual review.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+The ingestion headers retain the repository's development attestation convention. A backend configured with real signing keys will require a corresponding authenticated signing integration.
 
+## Verification
+
+Requires Node.js 24 or newer for the built-in TypeScript test runner.
+
+```sh
+npm test
+npm run build
+npx eslint src/App.tsx src/hooks src/lib src/components/dashboard
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+From the repository root, run the dashboard API tests:
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+.venv/Scripts/python.exe -m pytest tests/test_dashboard_api.py -q
 ```
+
+These tests mock all isolation actions and do not disconnect real hosts. Older dashboard components are retained in the source tree to preserve existing local work; the active app uses `src/components/dashboard` and `src/dashboard.css`.

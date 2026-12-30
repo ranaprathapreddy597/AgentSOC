@@ -1,6 +1,6 @@
-import React from 'react';
-import { History, ShieldAlert, ShieldCheck, Clock, TrendingUp, AlertTriangle } from 'lucide-react';
+import React, { useState } from 'react';
 import type { IngestResponse } from '../types/soc';
+import { Layers, Activity, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
 
 interface HistorySidebarProps {
   history: IngestResponse[];
@@ -8,153 +8,151 @@ interface HistorySidebarProps {
   onSelect: (index: number) => void;
 }
 
-const getRiskBadgeClass = (score: number) => {
-  if (score >= 80) return 'text-red-400 bg-red-500/10 border-red-500/25';
-  if (score >= 60) return 'text-orange-400 bg-orange-500/10 border-orange-500/25';
-  if (score >= 35) return 'text-amber-400 bg-amber-500/10 border-amber-500/25';
-  return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25';
-};
-
-const getRiskLabel = (score: number) => {
-  if (score >= 80) return 'CRIT';
-  if (score >= 60) return 'HIGH';
-  if (score >= 35) return 'MED';
-  return 'LOW';
-};
-
 export const HistorySidebar: React.FC<HistorySidebarProps> = ({ history, selectedIndex, onSelect }) => {
-  const threatCount = history.filter(h => h.quarantined || h.status === 'rejected').length;
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sources, setSources] = useState([
+    { label: 'Network telemetry', active: true },
+    { label: 'Authentication', active: true },
+    { label: 'Application logs', active: true },
+    { label: 'Endpoint EDR', active: false },
+  ]);
+
+  const toggleSource = (idx: number) => {
+    setSources(prev => prev.map((s, i) => i === idx ? { ...s, active: !s.active } : s));
+  };
+
+  const filteredHistory = history.filter(item => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    const attack = (item.incident_hypothesis?.attack_type || '').toLowerCase();
+    const target = (item.enriched_incident_object?.structural_context?.target_ip || '').toLowerCase();
+    const src = (item.enriched_incident_object?.structural_context?.source_ip || '').toLowerCase();
+    const payload = (item.enriched_incident_object?.sanitized_payload || '').toLowerCase();
+    return attack.includes(q) || target.includes(q) || src.includes(q) || payload.includes(q);
+  });
 
   return (
-    <div className="enterprise-card rounded-2xl overflow-hidden flex flex-col h-full">
-      {/* Header */}
-      <div className="px-4 py-3.5 border-b border-white/[0.05] flex items-center justify-between flex-shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-md bg-zinc-800/80 border border-zinc-700/50 flex items-center justify-center">
-            <History className="w-3 h-3 text-zinc-400" />
-          </div>
-          <div>
-            <h3 className="text-[12px] font-semibold text-zinc-200">Incident Stream</h3>
-            <p className="text-[9px] font-mono text-zinc-600 uppercase tracking-wider">Session History</p>
-          </div>
+    <div className="flex flex-col gap-4">
+      {/* Event Sources Panel */}
+      <div className="enterprise-panel overflow-hidden">
+        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex justify-between items-center">
+          <h3 className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-1.5 font-mono">
+            <Layers className="w-3.5 h-3.5 text-indigo-400" />
+            Ingestion Sources
+          </h3>
+          <span className="text-[9px] font-mono text-zinc-500">Live Intake</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          {threatCount > 0 && (
-            <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-red-500/10 border border-red-500/25 text-red-400 flex items-center gap-0.5">
-              <AlertTriangle className="w-2.5 h-2.5" />
-              {threatCount}
-            </span>
-          )}
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-zinc-800/60 border border-zinc-700/40 text-zinc-400">
-            {history.length}
-          </span>
+        <div className="p-3 grid grid-cols-2 gap-2">
+          {sources.map((source, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => toggleSource(idx)}
+              className={`flex items-center gap-2 text-[11px] font-mono p-1.5 rounded-lg border transition-all text-left ${
+                source.active 
+                  ? 'bg-indigo-950/30 border-indigo-500/30 text-indigo-200' 
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              <div className={`w-2 h-2 rounded-full ${source.active ? 'bg-indigo-400 animate-pulse' : 'bg-zinc-700'}`} />
+              <span className="truncate">{source.label}</span>
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* List */}
-      <div className="flex-1 overflow-y-auto min-h-0">
-        {history.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center p-6">
-            <div className="w-12 h-12 rounded-full bg-white/[0.02] border border-white/[0.04] flex items-center justify-center mb-3">
-              <Clock className="w-5 h-5 text-zinc-700" />
-            </div>
-            <p className="text-[11px] text-zinc-600 font-mono leading-relaxed max-w-[160px]">
-              No incidents recorded in this session yet.
-            </p>
+      {/* Detected Signals Panel */}
+      <div className="enterprise-panel overflow-hidden flex flex-col">
+        <div className="px-4 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex justify-between items-center">
+          <h3 className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest flex items-center gap-1.5 font-mono">
+            <Activity className="w-3.5 h-3.5 text-emerald-400" />
+            Signal Feed
+          </h3>
+          <span className="text-[10px] font-mono font-bold text-zinc-300 bg-[var(--bg-primary)] px-2 py-0.5 rounded border border-[var(--border-subtle)]">
+            {history.length} Events
+          </span>
+        </div>
+        
+        {/* Working Search Filter */}
+        <div className="p-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input 
+              type="text" 
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter by attack, IP, or payload..." 
+              className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg py-1.5 pl-8 pr-3 text-[11px] font-mono text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-indigo-500 transition-colors"
+            />
           </div>
-        ) : (
-          <div className="p-3 space-y-1.5">
-            {history.map((item, idx) => {
-              const isQuarantined = item.quarantined || item.status === 'rejected';
-              const isSelected = selectedIndex === idx;
-              const enriched = item.enriched_incident_object;
+        </div>
+
+        {/* Signals List */}
+        <div className="max-h-[320px] overflow-y-auto divide-y divide-[var(--border-subtle)]">
+          {filteredHistory.length === 0 ? (
+            <div className="p-6 text-center text-[11px] text-zinc-500 font-mono">
+              {history.length === 0 ? 'Awaiting incoming signals...' : 'No signals match query'}
+            </div>
+          ) : (
+            filteredHistory.map((item, idx) => {
+              const originalIdx = history.indexOf(item);
+              const isSelected = selectedIndex === originalIdx;
               const score = item.composite_risk_score ?? 0;
+              const isBlocked = item.guardrail?.status === 'blocked';
+              
+              let badgeColor = "text-emerald-400 bg-emerald-500/10 border-emerald-500/20";
+              let label = "LOW";
+              if (score >= 80) { 
+                badgeColor = "text-red-400 bg-red-500/10 border-red-500/20"; 
+                label = "CRIT"; 
+              } else if (score >= 60) { 
+                badgeColor = "text-orange-400 bg-orange-500/10 border-orange-500/20"; 
+                label = "HIGH"; 
+              } else if (score >= 35) { 
+                badgeColor = "text-amber-400 bg-amber-500/10 border-amber-500/20"; 
+                label = "MED"; 
+              }
 
               return (
                 <button
                   key={idx}
                   type="button"
-                  onClick={() => onSelect(idx)}
-                  className={`w-full text-left p-3 rounded-xl border transition-all duration-200 group relative overflow-hidden ${
-                    isSelected
-                      ? isQuarantined
-                        ? 'bg-red-950/30 border-red-500/50 shadow-lg'
-                        : 'bg-indigo-950/30 border-indigo-500/40 shadow-lg'
-                      : isQuarantined
-                      ? 'bg-red-950/10 border-red-900/30 hover:border-red-700/40 hover:bg-red-950/20'
-                      : 'bg-white/[0.02] border-white/[0.05] hover:border-white/[0.1] hover:bg-white/[0.04]'
-                  }`}
+                  onClick={() => onSelect(originalIdx)}
+                  className={`w-full text-left px-3.5 py-2.5 transition-all flex items-center justify-between gap-2.5 text-xs font-mono
+                    ${isSelected 
+                      ? 'bg-indigo-500/15 border-l-2 border-l-indigo-400 text-zinc-100' 
+                      : 'hover:bg-[var(--bg-secondary)] text-zinc-400 border-l-2 border-l-transparent'}`}
                 >
-                  {/* Selection glow */}
-                  {isSelected && (
-                    <div className={`absolute inset-0 opacity-5 ${isQuarantined ? 'bg-red-500' : 'bg-indigo-500'}`} />
-                  )}
-
-                  {/* Row 1: Icon + IP + Latency */}
-                  <div className="flex items-center justify-between mb-2 relative">
-                    <div className="flex items-center gap-2">
-                      {isQuarantined
-                        ? <ShieldAlert className="w-3.5 h-3.5 text-red-400 flex-shrink-0" />
-                        : <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-                      }
-                      <span className="text-[11px] font-mono font-semibold text-zinc-200 truncate max-w-[100px]">
-                        {enriched?.structural_context?.source_ip || 'IP_UNK'}
-                      </span>
-                      <span className="text-zinc-700 text-[10px]">→</span>
-                      <span className="text-[10px] font-mono text-zinc-500 truncate max-w-[70px]">
-                        {enriched?.structural_context?.target_ip || '—'}
-                      </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {isBlocked ? (
+                      <ShieldAlert className="w-3.5 h-3.5 text-red-400 flex-shrink-0" />
+                    ) : (
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                    )}
+                    <div className="truncate">
+                      <div className="font-semibold text-zinc-200 truncate text-[11px]">
+                        {item.incident_hypothesis?.attack_type || 'Anomaly'}
+                      </div>
+                      <div className="text-[9px] text-zinc-500 truncate">
+                        {item.enriched_incident_object?.structural_context?.source_ip} → {item.enriched_incident_object?.structural_context?.target_ip}
+                      </div>
                     </div>
-                    <span className="text-[9px] font-mono text-zinc-600 flex-shrink-0">
-                      {item.pipeline_latency_ms.toFixed(0)}ms
-                    </span>
                   </div>
 
-                  {/* Row 2: Attack type */}
-                  <p className="text-[10px] text-zinc-400 font-mono truncate mb-2 pl-5">
-                    {item.incident_hypothesis?.attack_type || 'Unknown Attack'}
-                  </p>
-
-                  {/* Row 3: Risk score + timestamp */}
-                  <div className="flex items-center justify-between pl-5">
-                    <div className="flex items-center gap-1.5">
-                      <TrendingUp className="w-2.5 h-2.5 text-zinc-600" />
-                      <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border ${getRiskBadgeClass(score)}`}>
-                        {getRiskLabel(score)} {score.toFixed(0)}
-                      </span>
-                    </div>
-                    <span className="text-[9px] font-mono text-zinc-600">
-                      {enriched?.timestamp
-                        ? new Date(enriched.timestamp).toLocaleTimeString('en-US', {
-                            hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
-                          })
-                        : ''}
+                  <div className="flex flex-col items-end flex-shrink-0">
+                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${badgeColor}`}>
+                      {label}
+                    </span>
+                    <span className="text-[9px] text-zinc-500 mt-0.5">
+                      {item.pipeline_latency_ms.toFixed(0)}ms
                     </span>
                   </div>
                 </button>
               );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Footer summary */}
-      {history.length > 0 && (
-        <div className="px-4 py-3 border-t border-white/[0.04] flex items-center justify-between flex-shrink-0 bg-black/10">
-          <div className="flex items-center gap-1.5">
-            <ShieldAlert className="w-3 h-3 text-red-400" />
-            <span className="text-[9px] font-mono text-zinc-500">
-              <span className="text-red-400 font-bold">{threatCount}</span> threats ·{' '}
-              <span className="text-emerald-400 font-bold">{history.length - threatCount}</span> clean
-            </span>
-          </div>
-          {history.length > 0 && (
-            <span className="text-[9px] font-mono text-zinc-600">
-              Avg: {(history.reduce((s, h) => s + h.composite_risk_score, 0) / history.length).toFixed(1)} risk
-            </span>
+            })
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 };
